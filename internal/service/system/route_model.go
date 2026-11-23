@@ -20,14 +20,20 @@ type RouteResourceModel struct {
 	Description types.String `tfsdk:"description"`
 }
 
+// OPNsense 26.7 renamed the route flag from disabled to enabled
+// (opnsense/core#10027). Responses carry whichever field the release knows.
 type routeAPIResponse struct {
+	Enabled     string               `json:"enabled"`
 	Disabled    string               `json:"disabled"`
 	Network     string               `json:"network"`
 	Gateway     opnsense.SelectedMap `json:"gateway"`
 	Description string               `json:"descr"`
 }
 
+// Both flag fields are sent so a request is correct on either release; the
+// model ignores the field it does not define.
 type routeAPIRequest struct {
+	Enabled     string `json:"enabled"`
 	Disabled    string `json:"disabled"`
 	Network     string `json:"network"`
 	Gateway     string `json:"gateway"`
@@ -35,8 +41,11 @@ type routeAPIRequest struct {
 }
 
 func (m *RouteResourceModel) toAPI(_ context.Context) *routeAPIRequest {
+	enabled := m.Enabled.ValueBool()
+
 	return &routeAPIRequest{
-		Disabled:    opnsense.BoolToString(!m.Enabled.ValueBool()),
+		Enabled:     opnsense.BoolToString(enabled),
+		Disabled:    opnsense.BoolToString(!enabled),
 		Network:     m.Network.ValueString(),
 		Gateway:     m.Gateway.ValueString(),
 		Description: m.Description.ValueString(),
@@ -44,8 +53,15 @@ func (m *RouteResourceModel) toAPI(_ context.Context) *routeAPIRequest {
 }
 
 func (m *RouteResourceModel) fromAPI(_ context.Context, a *routeAPIResponse, uuid string) {
+	enabled := true
+	if a.Enabled != "" {
+		enabled = opnsense.StringToBool(a.Enabled)
+	} else if a.Disabled != "" {
+		enabled = !opnsense.StringToBool(a.Disabled)
+	}
+
 	m.ID = types.StringValue(uuid)
-	m.Enabled = types.BoolValue(!opnsense.StringToBool(a.Disabled))
+	m.Enabled = types.BoolValue(enabled)
 	m.Network = types.StringValue(a.Network)
 	m.Gateway = types.StringValue(string(a.Gateway))
 	m.Description = types.StringValue(a.Description)
